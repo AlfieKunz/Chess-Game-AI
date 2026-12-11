@@ -1,76 +1,13 @@
 ~~~~~~~~  New Features  ~~~~~~~~
-- Separated most board objects to a single BoardState structure, allowing for rapid copying before MakeMove, storing in arrays for each depth. Allows for a complete lack of arrays in the main search tree.
-- Full AI redesign to use bitboards for each piece (vs old 2D char array) and 0-63 squares (vs old 0-7,0-7 format) for variables such as InCheck, Move, KingPos & EnPassant. Creates ~5x Perft Test speed increases.
-- Full re-writing of move generation code to take advantage of bitboards and bit-shifting.
-- Full pre-computation and storing of all piece pseudo-legal moves, for use in move generation.
-- Implemented hand-crafted fancy magic bitboard move generation for sliding pieces (standalone program).
-- Full reimagining of TFTables: decomposed into three Uint64 tables - one for legal king moves, one for diagonal pin masking, the other for straight pin masking. We partition these so that a pinned piece's movement is restricted by ANDing with a bishop / rook's legal moves at the king position.
-- Pre-computation of "DangerMaps" for each piece, instantly telling FixTFTable if a given piece influences a king (instead of costly dxdy calculations).
-- Rewritten check and pin detection: casts rays from the king (using efficient bitboards) to detect checking piece and pinners.
-- Improved TFTable to use x-ray king masking (allows rays to pass through it, for king legal moves)
-- Redesigned EnPassant pins to be enforced in CreateMoves via "test break and see if the king is exposed" simulation, to better reflect its rare nature.
-- Early detection of OnlyCapture moves in PieceLegalMoveGeneration.vb to minimise waste in Quiescience.
-- Early pruning of illegal moves (ie: those that don't escape check, or breaks of EnPassant pins) in CreateMoves, so that they don't get sorted and waste valuable heap space.
-- Node Test moves are played immediately upon creation, instead of being generated all at once - helps skip illegal moves early, and avoids using arrays of moves & Array.Resize().
-- Creation of RayMap tool for detecting the squares exposed between any two squares. Allows for highly efficient pin detection, check evasion, and enforcing castling rules.
-- Complete re-writing of DoesMoveResolveCheck() using RayMap and bitboard shifting.
-- Complete re-writing of CreateMoves() and MakeMove() to take advantage of new bitboard schemes.
-- Changed CanCastle to a structure for improved performance.
-- Added smaller MakeMove function for Perft Test.
-- Upgraded Bubble Sort to Insertion Sort in CreateMoves().
-- Actually realised that Release version of .NET projects exist: ~6x performance boost :O.
-- Migration to flat bitmove buffer for all depths, rather than heap-heavy uint16() allocation per node.
-- Addition of Span.CopyTo instead of Array.Copy, for fast move sorting and allocation.
-- Refactored move ordering system (terrible --> amazing bucketing).
-- Improved draw detection to accommodate for the full range of draw by insufficient material (using dampened eval gradients to incentivise capturing of material whilst correctly identifying drawn states).
-- Added History array to quiet move ordering, with insertion sort bonus sorting, malus bucketing, and gravity.
-- Modified Quiescence to add non-capture pawn promotions to queens and removed capture promotions to knights.
-- Removed promotions from Delta Pruning.
-
-- Improved efficiency and readability for adjusting AI settings, allowing the user to disable key elements such as NMP with a simple checkbox (resetting to a constant 'disabled' value).
-- Added toggle for Iterative Deepening.
-- Given the AI a "Depth Limit" for beginner difficulties.
-- Added blunder probabilities for beginner AIs, using the Boltzmann Distribution of candidate moves and Gumbel-max to select sub-optimal moves with probability P = 1 - e^[s/T].
-- Tweaked difficulty values for different AI strengths.
-- Handed more control to the AI, for handling check states, TFTable, invalid position handling, and converting between Moves and PGNs.
-- Massively redesigned generation of PGN moves using bitboards, for speedy generation of an AI's best line.
-- Toggleable setting to allow MakeMove to skip MaterialCount, PHM and Zobrist updates - provides faster Perft Test results.
-- Switched many "Shared" variables in GlobalConstants to "Const" variables, allowing for faster reading.
-- Flattened all multi-dimensional array structures (MVVLVA, Zobrist Hash Table, PieceHeatMap, EndgameLookupTable) - ~35% speed boost
-- Added separate lookups for each colour for PieceHeatMaps.
-- Improved debug features for handing new bitboard structures.
-- Increased Breadth of custom AI search timings.
-- Performance increases from Option Strict On in AI files.
-- Performance boosts to compiler settings and Server GC management.
-- Reduced size of Transposition Table elements.
-- Increased size of Transposition Table (64MB --> 1024MB) and increased indexing speed to better handle faster move generation.
-- Improved console outputs for AI moves, for both a detailed and shortened view.
-- Addition of new debug outputs, including the "first move beta cutoff" value.
-- Refactored Assets.
+- Replaced Bit-Loop Bulk Counting with PopCount in Perft Test, resulting in a ~Xx improvement on the starting position.
+- Make CalibrateForMoveGeneration simpler for early positions, where the king is completely boxed in.
+- Removed redundant mask calculations in CalibrateForMoveGeneration.
+- Rewritten Magic lookups for fast indexing and aggressive inlining.
 - General Code Condensing, Refactoring, and Efficiency Improvements :D.
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 
 
 ~~~~~~~~~  Bug Fixes  ~~~~~~~~~
-- Fixed DPI Scaling Errors in Remote Mode.
-- Stopped 'Automatically Reset Game' in Analysis from causing stack overflow errors when running many games sequentially.
-- Stopped Analysis mode functions from working in the split moment between AI moves in 'AI vs AI' mode.
-- Stopped controls from breaking when exiting or closing the program during an AI move.
-- Fixed move generation While Loop breaking in "Move Training" Mode.
-- Fixed Soft-lock at end of AI Endless Mode.
-- Fixed invalid piece check detection for long castling.
-- Fixed invalid FEN detection for when the 1 file isn't fully filled.
-- Removed ambiguity in AI's best move line.
-- Fixed check sound not playing upon UndoMove.
-- Fixed invalid castle privilege handling for Node Test MakeMove.
-- Added error handling to changing of AI settings.
-- Fixed User Assets not being re-created upon program reset or being missing.
-- Fixed invalid generation of Zobrist keys.
-- Improved robustness of PGN move inputting.
-- Fixed AI Endless Mode breaking when spamming "Make Computer Move".
-- Applied Late Move Reduction to quiet moves only, and when we're not in check.
-- Fixed bad depth information being stored in TT for NMP.
-- Fixed flag 4 TT nodes from being replaced.
-- Fixed LMR interaction with TT moves.
+- 
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~

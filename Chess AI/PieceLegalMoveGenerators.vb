@@ -494,13 +494,17 @@ Partial Public Class CoreMethods
     End Function
 
 
+    <MethodImpl(MethodImplOptions.AggressiveInlining)>
     Public Function BishopMagicLookup(ByVal Square As UInt16, ByVal OccupancyMask As UInt64) As UInt64
-        Dim BlockerMap As UInt64 = MagicBishopInfo(Square).MovementMask And OccupancyMask
-        Return MagicBishopInfo(Square).MoveMap(CInt((BlockerMap * MagicBishopInfo(Square).Magic) >> MagicBishopInfo(Square).Shift))
+        With MagicBishopInfo(Square)
+            Return .MoveMap(CInt(((OccupancyMask And .MovementMask) * .Magic) >> .Shift))
+        End With
     End Function
+    <MethodImpl(MethodImplOptions.AggressiveInlining)>
     Public Function RookMagicLookup(ByVal Square As UInt16, ByVal OccupancyMask As UInt64) As UInt64
-        Dim BlockerMap As UInt64 = MagicRookInfo(Square).MovementMask And OccupancyMask
-        Return MagicRookInfo(Square).MoveMap(CInt((BlockerMap * MagicRookInfo(Square).Magic) >> MagicRookInfo(Square).Shift))
+        With MagicRookInfo(Square)
+            Return .MoveMap(CInt(((OccupancyMask And .MovementMask) * .Magic) >> .Shift))
+        End With
     End Function
 
 End Class
