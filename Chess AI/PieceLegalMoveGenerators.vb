@@ -133,7 +133,7 @@ Partial Public Class CoreMethods
     End Sub
 
     'Precomputed Bishop Data. Note we DO NOT stop 1 cell from the edges - this data is held in magic info.
-    Private Shared BishopMoveMap(63) As UInt64
+    Protected Shared BishopMoveMap(63) As UInt64
     Protected Sub PrecomputeBishopMap()
         For y As Int16 = 0 To 7
             For x As Int16 = 0 To 7
@@ -173,7 +173,7 @@ Partial Public Class CoreMethods
     End Sub
 
     'Precomputed Rook Data. Note we stop 1 cell from the edges, as the occupancy map does not care about this.
-    Private Shared RookMoveMap(63) As UInt64
+    Protected Shared RookMoveMap(63) As UInt64
     Protected Sub PrecomputeRookMap()
         For y As UInt16 = 0 To 7
             For x As UInt16 = 0 To 7
@@ -196,7 +196,7 @@ Partial Public Class CoreMethods
     End Sub
 
     'Precomputed King Data. The latter 3 structures produce a mask that tells if a given piece could influence the king's motion.
-    Private Shared KingMoveMap(63) As UInt64
+    Protected Shared KingMoveMap(63) As UInt64
     Protected Shared KingDangerMapKnight(63) As UInt64
     Protected Shared KingDangerMapBishop(63) As UInt64
     Protected Shared KingDangerMapRook(63) As UInt64
@@ -496,15 +496,13 @@ Partial Public Class CoreMethods
 
     <MethodImpl(MethodImplOptions.AggressiveInlining)>
     Public Function BishopMagicLookup(ByVal Square As UInt16, ByVal OccupancyMask As UInt64) As UInt64
-        With MagicBishopInfo(Square)
-            Return .MoveMap(CInt(((OccupancyMask And .MovementMask) * .Magic) >> .Shift))
-        End With
+        Dim BlockerMap As UInt64 = MagicBishopInfo(Square).MovementMask And OccupancyMask
+        Return MagicBishopInfo(Square).MoveMap(CInt((BlockerMap * MagicBishopInfo(Square).Magic) >> MagicBishopInfo(Square).Shift))
     End Function
     <MethodImpl(MethodImplOptions.AggressiveInlining)>
     Public Function RookMagicLookup(ByVal Square As UInt16, ByVal OccupancyMask As UInt64) As UInt64
-        With MagicRookInfo(Square)
-            Return .MoveMap(CInt(((OccupancyMask And .MovementMask) * .Magic) >> .Shift))
-        End With
+        Dim BlockerMap As UInt64 = MagicRookInfo(Square).MovementMask And OccupancyMask
+        Return MagicRookInfo(Square).MoveMap(CInt((BlockerMap * MagicRookInfo(Square).Magic) >> MagicRookInfo(Square).Shift))
     End Function
 
 End Class

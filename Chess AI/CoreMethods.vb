@@ -518,15 +518,16 @@ Partial Public Class CoreMethods
             EnemyPieceMask = Board.BitboardPawnBlack Or Board.BitboardKnightBlack Or EnemyBQMask Or EnemyRQMask Or (1UL << EnemyKPos)
             OccupancyMask = FriendlyPieceMask Or EnemyPieceMask
 
-            If (KingMoveMap(MeKPos) And Not FriendlyPieceMask) = 0UL Then
-                'The king is completely covered by its own pieces: it cannot move, and can only be checked by enemy knights.
-                TempMask = Board.BitboardKnightBlack And KnightMoveMap(MeKPos)
-                If TempMask <> 0UL Then CheckInfo = 128US Or CUShort(BitOperations.TrailingZeroCount(TempMask))
-                '... and TFTable is just kept as all false.
-            Else
-                'Shifts all the enemy pawns at once to generate the full attack map instantly. If we intersect the king, place a friendly pawn
-                'at the king's location and intersect to find the (single) attacking pawn.
-                TempMask = ((Board.BitboardPawnBlack And &HFEFEFEFEFEFEFEFEUL) << 7) Or ((Board.BitboardPawnBlack And &H7F7F7F7F7F7F7F7FUL) << 9)
+            'TODO: Does this actually help? Might help perft but make move sorting via TFTable data worse?
+            'If (KingMoveMap(MeKPos) And Not (FriendlyPieceMask Or MeKingMask)) = 0UL Then
+            '    'The king is completely covered by its own pieces: it cannot move, and can only be checked by enemy knights.
+            '    TempMask = Board.BitboardKnightBlack And KnightMoveMap(MeKPos)
+            '    If TempMask <> 0UL Then CheckInfo = 128US Or CUShort(BitOperations.TrailingZeroCount(TempMask))
+            '    '... and TFTable is just kept as all false.
+            'Else
+            'Shifts all the enemy pawns at once to generate the full attack map instantly. If we intersect the king, place a friendly pawn
+            'at the king's location and intersect to find the (single) attacking pawn.
+            TempMask = ((Board.BitboardPawnBlack And &HFEFEFEFEFEFEFEFEUL) << 7) Or ((Board.BitboardPawnBlack And &H7F7F7F7F7F7F7F7FUL) << 9)
                 TFTable = TFTable Or TempMask
                 'Check for checks! (time for thyme?) Double checks must incorporate at least one sliding piece - can't have happened yet.
                 If (TempMask And MeKingMask) <> 0UL Then
@@ -555,9 +556,8 @@ Partial Public Class CoreMethods
                 While TempMask <> 0UL
                     TFTable = TFTable Or RookMagicLookup(CUShort(BitOperations.TrailingZeroCount(TempMask)), OccupancyMask)
                     TempMask = TempMask And (TempMask - 1UL)
-                End While
-                TFTable = Not TFTable
-            End If
+            End While
+            'End If
 
         Else 'Identical code but for the white pieces (fixing the Black TFTable).
             FriendlyPieceMask = Board.BitboardKnightBlack Or Board.BitboardBishopBlack Or Board.BitboardRookBlack Or Board.BitboardQueenBlack
@@ -569,11 +569,11 @@ Partial Public Class CoreMethods
             EnemyPieceMask = Board.BitboardPawnWhite Or Board.BitboardKnightWhite Or EnemyBQMask Or EnemyRQMask Or (1UL << EnemyKPos)
             OccupancyMask = FriendlyPieceMask Or EnemyPieceMask
 
-            If (KingMoveMap(MeKPos) And Not FriendlyPieceMask) = 0UL Then
-                TempMask = Board.BitboardKnightBlack And KnightMoveMap(MeKPos)
-                If TempMask <> 0UL Then CheckInfo = 128US Or CUShort(BitOperations.TrailingZeroCount(TempMask))
-            Else
-                TempMask = ((Board.BitboardPawnWhite And &HFEFEFEFEFEFEFEFEUL) >> 9) Or ((Board.BitboardPawnWhite And &H7F7F7F7F7F7F7F7FUL) >> 7)
+            'If (KingMoveMap(MeKPos) And Not (FriendlyPieceMask Or MeKingMask)) = 0UL Then
+            '    TempMask = Board.BitboardKnightWhite And KnightMoveMap(MeKPos)
+            '    If TempMask <> 0UL Then CheckInfo = 128US Or CUShort(BitOperations.TrailingZeroCount(TempMask))
+            'Else
+            TempMask = ((Board.BitboardPawnWhite And &HFEFEFEFEFEFEFEFEUL) >> 9) Or ((Board.BitboardPawnWhite And &H7F7F7F7F7F7F7F7FUL) >> 7)
                 TFTable = TFTable Or TempMask
                 If (TempMask And MeKingMask) <> 0UL Then
                     TempMask = Board.BitboardPawnWhite And PawnBlackAttackMap(MeKPos)
@@ -599,12 +599,12 @@ Partial Public Class CoreMethods
                 While TempMask <> 0UL
                     TFTable = TFTable Or RookMagicLookup(CUShort(BitOperations.TrailingZeroCount(TempMask)), OccupancyMask)
                     TempMask = TempMask And (TempMask - 1UL)
-                End While
-                TFTable = Not TFTable
-            End If
+            End While
+            'End If
 
         End If
         OccupancyMask = OccupancyMask Or MeKingMask
+        TFTable = Not TFTable
 
 
         'Calibrates check and pin data by treating the king as a queen, casting rays to detect enemy pieces, and removing immediate blockers to detect pins.

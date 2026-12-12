@@ -1,8 +1,12 @@
 ~~~~~~~~  New Features  ~~~~~~~~
-- Replaced Bit-Loop Bulk Counting with PopCount in Perft Test, resulting in a ~Xx improvement on the starting position.
+- Replaced Bit-Loop Bulk Counting with PopCount in Perft Test, resulting in a ~3x improvement on the starting position. New results:
+Starting (rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1)             : 660.16M Nodes/s.
+Kiwipete (r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1) : 1,000.67M Nodes/s.
+Custom   (1K1BBNNk/1Q4Rn/4Q2n/2Q4R/Q4Q2/3Q4/1Q4Qn/nn2Q1nn w - - 0 1)            : 2,945.03M Nodes/s.
+Custom 2 (R5R/k1nnQ3/n5Q1/n2Q4/Q4Q2/n1Q4Q/n3Q3/nQ4K1 w - - 0 1)                 : 2,771.26M Nodes/s.
 - Make CalibrateForMoveGeneration simpler for early positions, where the king is completely boxed in.
 - Removed redundant mask calculations in CalibrateForMoveGeneration.
-- Rewritten Magic lookups for fast indexing and aggressive inlining.
+- Rewritten Magic lookups with aggressive inlining.
 - General Code Condensing, Refactoring, and Efficiency Improvements :D.
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

@@ -985,19 +985,14 @@ Partial Public Class AI 'i shall thy the Alfie Alphafish (bit optimistic, I know
         'Calibrates core objects, in preparation for CreateMoves.
         Dim SearchVars As NegaMaxSearchTools = CalibrateForMoveGeneration(State, MeKPos, EnemyKPos, isWhite)
 
-        'If depth = 1 AndAlso Not SearchSettings.NodeSearchUseHashing Then
-        '    EndPositionCount += NodeTestCountMoves(State, isWhite, MeKPos, SearchVars)
-        '    Exit Sub
-        'End If
-        'If ABORT Then Exit Sub
+        If depth = 1 AndAlso Not SearchSettings.NodeSearchUseHashing Then
+            EndPositionCount += CULng(NodeTestCountMoves(State, isWhite, MeKPos, SearchVars))
+            Exit Sub
+        End If
+        If ABORT Then Exit Sub 'Stops this from running on depth-1 positions: skips ~98% of operations whilst not really losing much!
 
         Dim MoveBufferStrafe As Integer = GlobalConstants.MaxTurnLegalMoves * depth
         Dim NoLegalMoves As Integer = NodeTestCreateMoves(State, MoveBufferStrafe, isWhite, MeKPos, SearchVars)
-        If depth = 1 AndAlso Not SearchSettings.NodeSearchUseHashing Then
-            EndPositionCount += CULng(NoLegalMoves)
-            Exit Sub
-        End If
-        If ABORT Then Exit Sub
         If NoLegalMoves > 0 Then
             'At least one pseudo-legal move exists.
             For n = MoveBufferStrafe To MoveBufferStrafe + NoLegalMoves - 1
@@ -1272,162 +1267,136 @@ Partial Public Class AI 'i shall thy the Alfie Alphafish (bit optimistic, I know
         End If
         Return NoLegalMoves
     End Function
-    ''does something.
-    'Private Function NodeTestCountMoves(ByRef State As BoardState, ByVal isWhite As Boolean, ByVal KPos As UInt16, ByRef SearchVars As NegaMaxSearchTools) As uint64
-    '    Dim Occ As UInt64 = SearchVars.OccupancyMask
-    '    Dim Enemy As UInt64 = SearchVars.EnemyPieceMask
-    '    Dim NotFriendly As UInt64 = (Not Occ) Or Enemy
+    'Counts the number of moves that arise from the current position, forming the fast PopCount operation in Perft Tests (rather than computing all legal moves and counting the array size).
+    'Essentially combines the above function with extracts from PieceLegalMoveGenerators to make a light-weight function for the depth = 1 positions.
+    Private Function NodeTestCountMoves(ByRef State As BoardState, ByVal isWhite As Boolean, ByVal KPos As UInt16, ByRef SearchVars As NegaMaxSearchTools) As Integer
+        'Uses the existing create move count for non pseudo-legal moves (and also EnPassant because I cba :D)
+        If SearchVars.CheckInfo <> 0US OrElse State.EnPassant <> 0US Then Return NodeTestCreateMoves(State, GlobalConstants.MaxTurnLegalMoves, isWhite, KPos, SearchVars)
 
-    '    'Double check: only legal king moves exist (no castling).
-    '    If (SearchVars.CheckInfo And 64US) <> 0US Then
-    '        Return BitOperations.PopCount(KingMoveMap(KPos) And NotFriendly And SearchVars.TFTable)
-    '    End If
+        Dim EmptySquareMask As UInt64 = Not SearchVars.OccupancyMask
+        Dim MoveCaptureMask As UInt64 = EmptySquareMask Or SearchVars.EnemyPieceMask
+        Dim NoPinsMask As UInt64 = Not (SearchVars.PinInfoStraight Or SearchVars.PinInfoDiag)
+        Dim KingStraightRay As UInt64 = &H101010101010101UL << (KPos And 7) 'Ray that passes along the king's file (horizontal).
+        Dim NoLegalMoves As Integer = 0
 
-    '    'Rare cases (~1% of nodes: single check or active en passant) fall back to existing generator
-    '    'so check-evasion and en-passant-pin edge cases remain in one source of truth.
-    '    If SearchVars.CheckInfo <> 0US OrElse State.EnPassant <> 0US Then
-    '        Return NodeTestCreateMoves(State, GlobalConstants.MaxTurnLegalMoves, isWhite, KPos, SearchVars)
-    '    End If
+        Dim KnightMask, BQMask, RQMask As UInt64 'Temporary storage masks for friendly bishops & rooks (with queens attached to each of these).
+        Dim MeCanCastle As CanCastle
 
-    '    Dim Empty As UInt64 = Not Occ
-    '    Dim PinS As UInt64 = SearchVars.PinInfoStraight
-    '    Dim PinD As UInt64 = SearchVars.PinInfoDiag
-    '    Dim NotPinned As UInt64 = Not (PinS Or PinD)
-    '    Dim Count As Integer = BitOperations.PopCount(KingMoveMap(KPos) And NotFriendly And SearchVars.TFTable)
+        If isWhite Then
+            'Counts white pawn moves in bulk, as they all move the same :D.
+            If State.BitboardPawnWhite <> 0UL Then
+                'Finds all pawns that aren't pushed horizontally, and then pushes them all in batch.
+                Dim PushablePawns As UInt64 = State.BitboardPawnWhite And (Not SearchVars.PinInfoDiag) And ((Not SearchVars.PinInfoStraight) Or KingStraightRay)
+                Dim SinglePushes As UInt64 = (PushablePawns >> 8) And EmptySquareMask
+                Dim DoublePushes As UInt64 = ((SinglePushes And &HFF0000000000UL) >> 8) And EmptySquareMask
+                NoLegalMoves += BitOperations.PopCount(SinglePushes) + BitOperations.PopCount(DoublePushes)
+                'Adds an extra move if it is a promotion move.
+                NoLegalMoves += BitOperations.PopCount(SinglePushes And &HFFUL) + BitOperations.PopCount(DoublePushes And &HFFUL)
 
-    '    Dim Pawns, Knights, Bishops, Rooks, Queens As UInt64
-    '    If isWhite Then
-    '        'White castling (f1/g1 = &H6000..., b1/c1/d1 = &H0E00..., c1/d1 = &H0C00...)
-    '        If State.WhiteCanCastle.KS AndAlso (Occ And &H6000000000000000UL) = 0UL AndAlso (SearchVars.TFTable And &H6000000000000000UL) = &H6000000000000000UL Then Count += 1
-    '        If State.WhiteCanCastle.QS AndAlso (Occ And &HE00000000000000UL) = 0UL AndAlso (SearchVars.TFTable And &HC00000000000000UL) = &HC00000000000000UL Then Count += 1
+                'Calculates left and right pawn attacks (excluding enemy piece masks, for the time being) for unpinned pawns.
+                Dim FreePawns As UInt64 = State.BitboardPawnWhite And NoPinsMask
+                Dim LeftAttacks As UInt64 = (FreePawns And &HFEFEFEFEFEFEFEFEUL) >> 9
+                Dim RightAttacks As UInt64 = (FreePawns And &H7F7F7F7F7F7F7F7FUL) >> 7
+                Dim PinnedPawnsDiag As UInt64 = State.BitboardPawnWhite And SearchVars.PinInfoDiag
+                If PinnedPawnsDiag <> 0UL Then 'Vertically pinned pawns cannot capture at all.
+                    Dim KingDiagMask As UInt64 = BishopMoveMap(KPos)
+                    'Only moves pawns along the mask that is allowed by the pin. Note that vertical pins aren't handled here.
+                    LeftAttacks = LeftAttacks Or (((PinnedPawnsDiag And &HFEFEFEFEFEFEFEFEUL) >> 9) And KingDiagMask)
+                    RightAttacks = RightAttacks Or (((PinnedPawnsDiag And &H7F7F7F7F7F7F7F7FUL) >> 7) And KingDiagMask)
+                End If
+                LeftAttacks = LeftAttacks And SearchVars.EnemyPieceMask
+                RightAttacks = RightAttacks And SearchVars.EnemyPieceMask
+                NoLegalMoves += BitOperations.PopCount(LeftAttacks) + BitOperations.PopCount(RightAttacks)
+                'Adds an extra move if it Is a promotion move.
+                NoLegalMoves += BitOperations.PopCount(LeftAttacks And &HFFUL) + BitOperations.PopCount(RightAttacks And &HFFUL)
+            End If
 
-    '        Pawns = State.BitboardPawnWhite : Knights = State.BitboardKnightWhite
-    '        Bishops = State.BitboardBishopWhite : Rooks = State.BitboardRookWhite : Queens = State.BitboardQueenWhite
+            KnightMask = State.BitboardKnightWhite
+            BQMask = State.BitboardBishopWhite Or State.BitboardQueenWhite
+            RQMask = State.BitboardRookWhite Or State.BitboardQueenWhite
+            MeCanCastle = State.WhiteCanCastle
+        Else
+            'Identical code for the black pawns.
+            If State.BitboardPawnBlack <> 0UL Then
+                Dim PushablePawns As UInt64 = State.BitboardPawnBlack And (Not SearchVars.PinInfoDiag) And ((Not SearchVars.PinInfoStraight) Or KingStraightRay)
+                Dim SinglePushes As UInt64 = (PushablePawns << 8) And EmptySquareMask
+                Dim DoublePushes As UInt64 = ((SinglePushes And &HFF0000UL) << 8) And EmptySquareMask
+                NoLegalMoves += BitOperations.PopCount(SinglePushes) + BitOperations.PopCount(DoublePushes)
+                NoLegalMoves += BitOperations.PopCount(SinglePushes And &HFF00000000000000UL) + BitOperations.PopCount(DoublePushes And &HFFUL)
 
-    '        'All White pawns at once via set-wise shifts (unpinned + straight/diag pinned)
-    '        If Pawns <> 0UL Then
-    '            Dim Up As UInt64 = Pawns And NotPinned
-    '            Dim Sp As UInt64 = (Up >> 8) And Empty
-    '            Dim Dp As UInt64 = ((Sp And &HFF0000000000UL) >> 8) And Empty 'Rank 3 -> Rank 4
-    '            Dim Cl As UInt64 = ((Up And &HFEFEFEFEFEFEFEFEUL) >> 9) And Enemy
-    '            Dim Cr As UInt64 = ((Up And &H7F7F7F7F7F7F7F7FUL) >> 7) And Enemy
+                Dim FreePawns As UInt64 = State.BitboardPawnBlack And NoPinsMask
+                Dim LeftAttacks As UInt64 = (FreePawns And &HFEFEFEFEFEFEFEFEUL) << 7
+                Dim RightAttacks As UInt64 = (FreePawns And &H7F7F7F7F7F7F7F7FUL) << 9
+                Dim PinnedPawnsDiag As UInt64 = State.BitboardPawnBlack And SearchVars.PinInfoDiag
+                If PinnedPawnsDiag <> 0UL Then
+                    Dim KingDiagMask As UInt64 = BishopMoveMap(KPos)
+                    LeftAttacks = LeftAttacks Or (((PinnedPawnsDiag And &HFEFEFEFEFEFEFEFEUL) << 7) And KingDiagMask)
+                    RightAttacks = RightAttacks Or (((PinnedPawnsDiag And &H7F7F7F7F7F7F7F7FUL) << 9) And KingDiagMask)
+                End If
+                LeftAttacks = LeftAttacks And SearchVars.EnemyPieceMask
+                RightAttacks = RightAttacks And SearchVars.EnemyPieceMask
+                NoLegalMoves += BitOperations.PopCount(LeftAttacks) + BitOperations.PopCount(RightAttacks)
+                NoLegalMoves += BitOperations.PopCount(LeftAttacks And &HFF00000000000000UL) + BitOperations.PopCount(RightAttacks And &HFF00000000000000UL)
+            End If
 
-    '            Dim PinSP As UInt64 = Pawns And PinS
-    '            If PinSP <> 0UL Then
-    '                Dim Rm As UInt64 = RookMoveMap(KPos)
-    '                Dim Psp As UInt64 = ((PinSP >> 8) And Empty) And Rm
-    '                Sp = Sp Or Psp
-    '                Dp = Dp Or (((Psp And &HFF0000000000UL) >> 8) And Empty And Rm)
-    '            End If
-    '            Dim PinDP As UInt64 = Pawns And PinD
-    '            If PinDP <> 0UL Then
-    '                Dim Bm As UInt64 = BishopMoveMap(KPos)
-    '                Cl = Cl Or ((((PinDP And &HFEFEFEFEFEFEFEFEUL) >> 9) And Enemy) And Bm)
-    '                Cr = Cr Or ((((PinDP And &H7F7F7F7F7F7F7F7FUL) >> 7) And Enemy) And Bm)
-    '            End If
+            KnightMask = State.BitboardKnightBlack
+            BQMask = State.BitboardBishopBlack Or State.BitboardQueenBlack
+            RQMask = State.BitboardRookBlack Or State.BitboardQueenBlack
+            MeCanCastle = State.BlackCanCastle
+        End If
 
-    '            Count += BitOperations.PopCount(Sp) + BitOperations.PopCount(Dp) + BitOperations.PopCount(Cl) + BitOperations.PopCount(Cr)
-    '            'Standard 4 promotions (Q/R/B/N) = +3 extra per pawn reaching Rank 8 (&HFFUL).
-    '            '(If your Perft only counts Q+N promotions, change 3 * to 1 *.)
-    '            Count += 3 * (BitOperations.PopCount(Sp And &HFFUL) + BitOperations.PopCount(Cl And &HFFUL) + BitOperations.PopCount(Cr And &HFFUL))
-    '        End If
-    '    Else
-    '        'Black castling (f8/g8 = &H60, b8/c8/d8 = &H0E, c8/d8 = &H0C)
-    '        If State.BlackCanCastle.KS AndAlso (Occ And &H60UL) = 0UL AndAlso (SearchVars.TFTable And &H60UL) = &H60UL Then Count += 1
-    '        If State.BlackCanCastle.QS AndAlso (Occ And &HEUL) = 0UL AndAlso (SearchVars.TFTable And &HCUL) = &HCUL Then Count += 1
+        'Count knight moves (only if unpinned). Note that all operations from here cannot be done in bulk :(.
+        Dim TempMask As UInt64 = KnightMask And NoPinsMask
+        While TempMask <> 0UL
+            NoLegalMoves += BitOperations.PopCount(KnightMoveMap(BitOperations.TrailingZeroCount(TempMask)) And MoveCaptureMask)
+            TempMask = TempMask And (TempMask - 1UL)
+        End While
 
-    '        Pawns = State.BitboardPawnBlack : Knights = State.BitboardKnightBlack
-    '        Bishops = State.BitboardBishopBlack : Rooks = State.BitboardRookBlack : Queens = State.BitboardQueenBlack
+        'Count sliding pieces. Again, instead of checking each invididual piece to see if it is pinned, we just separate
+        'into two loops, considering no pinned pieces, and the pinned piece movement along the allowed ray.
+        TempMask = BQMask And NoPinsMask
+        While TempMask <> 0UL
+            NoLegalMoves += BitOperations.PopCount(BishopMagicLookup(CUShort(BitOperations.TrailingZeroCount(TempMask)), SearchVars.OccupancyMask) And MoveCaptureMask)
+            TempMask = TempMask And (TempMask - 1UL)
+        End While
+        TempMask = BQMask And SearchVars.PinInfoDiag
+        If TempMask <> 0UL Then
+            Dim PieceAllowedMoveMap As UInt64 = MoveCaptureMask And BishopMoveMap(KPos)
+            While TempMask <> 0UL
+                NoLegalMoves += BitOperations.PopCount(BishopMagicLookup(CUShort(BitOperations.TrailingZeroCount(TempMask)), SearchVars.OccupancyMask) And PieceAllowedMoveMap)
+                TempMask = TempMask And (TempMask - 1UL)
+            End While
+        End If
 
-    '        If Pawns <> 0UL Then
-    '            Dim Up As UInt64 = Pawns And NotPinned
-    '            Dim Sp As UInt64 = (Up << 8) And Empty
-    '            Dim Dp As UInt64 = ((Sp And &HFF0000UL) << 8) And Empty 'Rank 6 -> Rank 5
-    '            Dim Cl As UInt64 = ((Up And &HFEFEFEFEFEFEFEFEUL) << 7) And Enemy
-    '            Dim Cr As UInt64 = ((Up And &H7F7F7F7F7F7F7F7FUL) << 9) And Enemy
+        TempMask = RQMask And NoPinsMask
+        While TempMask <> 0UL
+            NoLegalMoves += BitOperations.PopCount(RookMagicLookup(CUShort(BitOperations.TrailingZeroCount(TempMask)), SearchVars.OccupancyMask) And MoveCaptureMask)
+            TempMask = TempMask And (TempMask - 1UL)
+        End While
+        TempMask = RQMask And SearchVars.PinInfoStraight
+        If TempMask <> 0UL Then
+            Dim PieceAllowedMoveMap As UInt64 = MoveCaptureMask And RookMoveMap(KPos)
+            While TempMask <> 0UL
+                NoLegalMoves += BitOperations.PopCount(RookMagicLookup(CUShort(BitOperations.TrailingZeroCount(TempMask)), SearchVars.OccupancyMask) And PieceAllowedMoveMap)
+                TempMask = TempMask And (TempMask - 1UL)
+            End While
+        End If
 
-    '            Dim PinSP As UInt64 = Pawns And PinS
-    '            If PinSP <> 0UL Then
-    '                Dim Rm As UInt64 = RookMoveMap(KPos)
-    '                Dim Psp As UInt64 = ((PinSP << 8) And Empty) And Rm
-    '                Sp = Sp Or Psp
-    '                Dp = Dp Or (((Psp And &HFF0000UL) << 8) And Empty And Rm)
-    '            End If
-    '            Dim PinDP As UInt64 = Pawns And PinD
-    '            If PinDP <> 0UL Then
-    '                Dim Bm As UInt64 = BishopMoveMap(KPos)
-    '                Cl = Cl Or ((((PinDP And &HFEFEFEFEFEFEFEFEUL) << 7) And Enemy) And Bm)
-    '                Cr = Cr Or ((((PinDP And &H7F7F7F7F7F7F7F7FUL) << 9) And Enemy) And Bm)
-    '            End If
+        'Count king moves.
+        NoLegalMoves += BitOperations.PopCount(KingMoveMap(KPos) And SearchVars.TFTable And MoveCaptureMask)
+        'Add checks for castling (note that this is allowed, as we are not in check). Taken from PieceLegalMoveGenerators.
+        If MeCanCastle.KS Then
+            Dim CastleMask As UInt64 = If(isWhite, &H6000000000000000UL, 96UL)
+            If (CastleMask And EmptySquareMask And SearchVars.TFTable) = CastleMask Then NoLegalMoves += 1
+        End If
+        If MeCanCastle.QS Then
+            Dim CastleEmptyMask As UInt64 = If(isWhite, &HE00000000000000UL, 14UL)
+            Dim CastleAttackMask As UInt64 = If(isWhite, &HC00000000000000UL, 12UL)
+            If (CastleEmptyMask And EmptySquareMask) = CastleEmptyMask AndAlso (CastleAttackMask And SearchVars.TFTable) = CastleAttackMask Then NoLegalMoves += 1
+        End If
 
-    '            Count += BitOperations.PopCount(Sp) + BitOperations.PopCount(Dp) + BitOperations.PopCount(Cl) + BitOperations.PopCount(Cr)
-    '            Count += 3 * (BitOperations.PopCount(Sp And &HFF00000000000000UL) + BitOperations.PopCount(Cl And &HFF00000000000000UL) + BitOperations.PopCount(Cr And &HFF00000000000000UL))
-    '        End If
-    '    End If
-
-    '    'Knights: pinned knights have 0 moves, so strip them before the loop.
-    '    Dim bb As UInt64 = Knights And NotPinned
-    '    While bb <> 0UL
-    '        Count += BitOperations.PopCount(KnightMoveMap(BitOperations.TrailingZeroCount(bb)) And NotFriendly)
-    '        bb = bb And (bb - 1UL)
-    '    End While
-
-    '    'Bishops: straight-pinned bishops have 0 moves.
-    '    bb = Bishops And NotPinned
-    '    While bb <> 0UL
-    '        Count += BitOperations.PopCount(BishopMagicLookup(CUShort(BitOperations.TrailingZeroCount(bb)), Occ) And NotFriendly)
-    '        bb = bb And (bb - 1UL)
-    '    End While
-    '    bb = Bishops And PinD
-    '    If bb <> 0UL Then
-    '        Dim DiagMask As UInt64 = BishopMoveMap(KPos) And NotFriendly
-    '        While bb <> 0UL
-    '            Count += BitOperations.PopCount(BishopMagicLookup(CUShort(BitOperations.TrailingZeroCount(bb)), Occ) And DiagMask)
-    '            bb = bb And (bb - 1UL)
-    '        End While
-    '    End If
-
-    '    'Rooks: diagonally-pinned rooks have 0 moves.
-    '    bb = Rooks And NotPinned
-    '    While bb <> 0UL
-    '        Count += BitOperations.PopCount(RookMagicLookup(CUShort(BitOperations.TrailingZeroCount(bb)), Occ) And NotFriendly)
-    '        bb = bb And (bb - 1UL)
-    '    End While
-    '    bb = Rooks And PinS
-    '    If bb <> 0UL Then
-    '        Dim StraightMask As UInt64 = RookMoveMap(KPos) And NotFriendly
-    '        While bb <> 0UL
-    '            Count += BitOperations.PopCount(RookMagicLookup(CUShort(BitOperations.TrailingZeroCount(bb)), Occ) And StraightMask)
-    '            bb = bb And (bb - 1UL)
-    '        End While
-    '    End If
-
-    '    'Queens: unpinned uses both magic lookups; pinned can only slide along its pin axis.
-    '    bb = Queens And NotPinned
-    '    While bb <> 0UL
-    '        Dim Sq As UInt16 = CUShort(BitOperations.TrailingZeroCount(bb))
-    '        Count += BitOperations.PopCount((RookMagicLookup(Sq, Occ) Or BishopMagicLookup(Sq, Occ)) And NotFriendly)
-    '        bb = bb And (bb - 1UL)
-    '    End While
-    '    bb = Queens And PinS
-    '    If bb <> 0UL Then
-    '        Dim StraightMask As UInt64 = RookMoveMap(KPos) And NotFriendly
-    '        While bb <> 0UL
-    '            Count += BitOperations.PopCount(RookMagicLookup(CUShort(BitOperations.TrailingZeroCount(bb)), Occ) And StraightMask)
-    '            bb = bb And (bb - 1UL)
-    '        End While
-    '    End If
-    '    bb = Queens And PinD
-    '    If bb <> 0UL Then
-    '        Dim DiagMask As UInt64 = BishopMoveMap(KPos) And NotFriendly
-    '        While bb <> 0UL
-    '            Count += BitOperations.PopCount(BishopMagicLookup(CUShort(BitOperations.TrailingZeroCount(bb)), Occ) And DiagMask)
-    '            bb = bb And (bb - 1UL)
-    '        End While
-    '    End If
-
-    '    Return CULng(Count)
-    'End Function
+        Return NoLegalMoves
+    End Function
     'Subroutine that makes a move on the board, given coordinates. Includes castling (& rights), pawn promotion, and manipuation of ZobristValue.
     Private Sub NodeTestMakeMove(ByVal Move As UInt16, ByRef State As BoardState, ByVal isWhite As Boolean, ByRef KPos As UInt16)
         Dim OldSquare As UInt16 = (Move And 4032US) >> 6

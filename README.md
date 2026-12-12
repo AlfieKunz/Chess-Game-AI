@@ -7,7 +7,7 @@
 
 ---
 
-v11.0 of my commercial-quality **Chess AI Project**, originally for my A-Level Computer Science NEA (which my supervisor called the "best he had ever seen" in his years of teaching), for which I was awarded 100%. This features a strong Artificial Intelligence (built upon a highly-optimised, original NegaMax algorithm), created around a sophisticated chess-playing interface, packed to the brim with classic and original ideas alike.
+v11.0 of my commercial-quality **Chess AI Project**, originally for my A-Level Computer Science NEA (which my supervisor called the "best he had ever seen" in his years of teaching), for which I was awarded 100%. This features a strong Artificial Intelligence (built upon a highly-optimised, original NegaMax algorithm, achieving up to **~2.9 billion nodes** searched per second), created around a sophisticated chess-playing interface, packed to the brim with classic and original ideas alike.
 > **Online Rating:** ~2850 ELO (chess.com).  
 **Puzzle Rating:** >3200 ELO (hand-crafted database from Lichess).
 
@@ -26,7 +26,8 @@ This work is self-motivated and self-funded, and is written primarily in VB.NET 
 ### AI Engine Features
 ✅ Fully covers the legal moves of chess, including castling, en passant (including the rare en passant pin), moves in check, and choice of promotion.  
 ✅ Full bitboard architecture, using a UInt64 per piece type, and 6-bit 0-63 square indices (for InCheck, Move, KingPos, and EnPassant). Delivers a ~5x Perft speed increase, over previous 2D Char arrays and (x,y) coordinates.  
-✅ Heavily optimised Move Generation via pre-computed and hand-crafted [**'Fancy Magic' bitboards**](https://github.com/AlfieKunz/Chess-Magic) for sliding pieces, and bit-shifting for other pieces. Magic numbers are pre-tuned to be 87.5% set sparse and >5-bit set, and achieve the theoretical optimal size of 841KB. Achieves up to ~220MNps on the starting positions, on a single-thread laptop processor (Intel i5-12500H, bulk counting).  
+✅ Heavily optimised Move Generation via pre-computed and hand-crafted [**'Fancy Magic' bitboards**](https://github.com/AlfieKunz/Chess-Magic) for sliding pieces, and bit-shifting for other pieces. Magic numbers are pre-tuned to be 87.5% set sparse and >5-bit set, and achieve the theoretical optimal size of 841KB. Achieves up to **2,945.03 Million Nodes per second** (custom position: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq -'), on a single-thread laptop processor (Intel i5-12500H, bulk counting and population counting).  
+✅ Achieves up to 1000MNps on Kiwipete, and 660.16MNps on the starting position.  
 ✅ Full pre-computation and storing of all piece's pseudo-legal moves in the BitMove format (with injected flags).  
 ✅ Pins / checks / king moves integrated directly into pseudo-legal generation, through a novel method I call 'TFTables', a set of three UInt64 values: legal king moves mask (with x-ray masking), diagonal & straight pin masks (using king ray-casting). Hence, a pinned piece's movement is efficiently restricted by simply ANDing with the legal moves of a bishop / rook placed on the king's square.  
 ✅ Pre-computed 'DangerMaps' for every piece, giving instant calculations of whether a piece can influence a king, and thus how to efficiently generate TFTable.  
@@ -118,8 +119,8 @@ Alternatively, one can download the source code, as instructed below, for full c
       <img height="350" alt="ChessEndgame" src="./readme_img/ChessEndgame.png" />
     </td>
     <td align="center" valign="middle">
-      <p align="center"><b>AI Starting Position Perft Test</b></p>
-      <img height="350" alt="ChessNode" src="./readme_img/ChessNode.png" />
+      <p align="center"><b>AI Starting Position Sample Perft Test</b></p>
+      <img height="350" alt="ChessNode" src="./readme_img/ChessNode_Start.jpg" />
     </td>
   </tr>
 </table>
